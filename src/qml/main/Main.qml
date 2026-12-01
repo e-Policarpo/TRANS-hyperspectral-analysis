@@ -1407,9 +1407,132 @@ ApplicationWindow {
         standardButtons: Dialog.Ok
 
         Label {
-            text: "TRANS-QML\nHyperspectral Data Analysis Platform\n\nVersion 1.0\n\nResearch Software"
+            text: "TRANS-QML\nHyperspectral Data Analysis Platform\n\nVersion " + updater.currentVersion +
+                  " (" + updater.codeSource + ")\n\nResearch Software"
             horizontalAlignment: Text.AlignHCenter
         }
+    }
+
+    // Offered on startup when GitHub has a newer release
+    // (src/backend/update_manager.py). Nothing is shown when offline.
+    Connections {
+        target: updater
+        function onUpdateAvailable(version, notes, kind, page) {
+            updateDialog.version = version
+            updateDialog.notes = notes
+            updateDialog.kind = kind
+            updateDialog.stage = "offer"
+            updateDialog.errorText = ""
+            updateDialog.open()
+        }
+        function onInstalled(version, kind) {
+            updateDialog.stage = "done"
+            if (!updateDialog.opened) updateDialog.open()
+        }
+        function onFailed(message) {
+            updateDialog.stage = "offer"
+            updateDialog.errorText = message
+        }
+    }
+
+    Dialog {
+        id: updateDialog
+        property string version: ""
+        property string notes: ""
+        property string kind: "code"   // code | app | page
+        property string stage: "offer" // offer | done
+        property string errorText: ""
+        title: stage === "done" ? "Update installed" : "T.R.A.N.S. " + version + " is available"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: 520
+        closePolicy: updater.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 8
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: updateDialog.stage === "offer"
+                text: "You have version " + updater.currentVersion + ". " + (
+                      updateDialog.kind === "code"
+                        ? "This update replaces only the program code (a small download); it is used the next time T.R.A.N.S. starts."
+                      : updateDialog.kind === "app"
+                        ? "This version needs a new copy of the app (a larger download). It replaces T.R.A.N.S. when you quit."
+                        : "This release has no automatic download for this computer; Update opens its page.")
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(220, notesLabel.implicitHeight + 8)
+                visible: updateDialog.stage === "offer" && updateDialog.notes.length > 0
+                clip: true
+                Label {
+                    id: notesLabel
+                    width: updateDialog.availableWidth - 16
+                    wrapMode: Text.Wrap
+                    textFormat: Text.MarkdownText
+                    text: updateDialog.notes
+                    onLinkActivated: function(link) { Qt.openUrlExternally(link) }
+                }
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: updater.busy
+                from: 0; to: 1
+                value: updater.progress
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: updateDialog.errorText.length > 0
+                color: "#e06c5a"
+                text: "Update failed: " + updateDialog.errorText
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: updateDialog.stage === "done"
+                text: updateDialog.kind === "app"
+                    ? "T.R.A.N.S. " + updateDialog.version + " is downloaded. It replaces this copy when you quit; restart now to use it."
+                    : "T.R.A.N.S. " + updateDialog.version + " is installed. Restart to use it — until then you keep working in " + updater.currentVersion + "."
+            }
+        }
+
+        footer: DialogButtonBox {
+            visible: !updater.busy
+            Button {
+                text: updateDialog.stage === "done" ? "Restart now" : "Update"
+                // Mouse only: the dialog appears on its own, and a Return or
+                // Space typed just then must not install or restart.
+                focusPolicy: Qt.NoFocus
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            Button {
+                text: updateDialog.stage === "done" ? "Later" : "Keep current version"
+                focusPolicy: Qt.NoFocus
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                visible: updateDialog.stage === "offer"
+                text: "Skip this version"
+                focusPolicy: Qt.NoFocus
+                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                onClicked: { updater.skipVersion(updateDialog.version); updateDialog.close() }
+            }
+        }
+        onAccepted: {
+            if (stage === "done") {
+                updater.requestRelaunch()
+                mainWindow.close()
+            } else {
+                errorText = ""
+                updater.install()
+                if (kind !== "page") open()   // stay open to show progress
+            }
+        }
+        onRejected: if (stage === "offer") updater.dismiss()
     }
 
     // Shown when the user tries to close the app while a background worker

@@ -82,6 +82,18 @@ if ! ls -d "$APP"/Contents/*/gwyfile-*.dist-info >/dev/null 2>&1 \
     exit 1
 fi
 
+# ---------------------------------------------------------------- bytecode
+# src/ ships as plain .py (so code updates can replace it) and the app runs
+# with dont_write_bytecode, since writing into a signed bundle breaks the
+# signature. Compile it here, before signing; unchecked-hash .pycs are used
+# whatever the copied files' timestamps are.
+SRC_IN_APP="$APP/Contents/Resources/src"
+[ -f "$SRC_IN_APP/main.py" ] || { echo "error: src/ is missing from the bundle ($SRC_IN_APP)" >&2; exit 1; }
+# pycache_prefix=None: Apple's Python otherwise puts them in ~/Library/Caches.
+"$PY" -c 'import sys, compileall, py_compile; sys.pycache_prefix = None; ok = compileall.compile_dir(sys.argv[1], quiet=1, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH); sys.exit(0 if ok else 1)' "$SRC_IN_APP"
+ls "$SRC_IN_APP"/__pycache__/main.*.pyc >/dev/null || { echo "error: no bytecode was written into the bundle" >&2; exit 1; }
+echo "compiled $SRC_IN_APP"
+
 # ---------------------------------------------------------------- sign
 # Ad-hoc signature. Enough for the app to launch on this Mac; it is NOT a
 # Developer ID signature, so a copy sent to someone else is still quarantined

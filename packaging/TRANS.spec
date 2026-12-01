@@ -19,6 +19,13 @@ either mode.
 unreadable. PyInstaller's PySide6 hook cannot see a style chosen by a string
 at runtime, so it is requested explicitly.
 
+**The ``src`` package ships as plain files, not frozen.** Only ``run.py`` is
+frozen into the executable. ``src/`` (Python and QML) is copied verbatim and
+taken out of the PYZ archive, so ``run.py`` can import an installed code update
+(``~/.trans_qml/code/<version>/src``) in its place — see
+``src/backend/update_manager.py``. Analysis still follows ``src``'s imports,
+which is what collects the third-party packages it needs.
+
 **Several imports are invisible to static analysis** — scikit-learn's and
 scipy's lazy submodules, matplotlib's backend, and the loaders' parsing
 engines, some of which are only imported inside functions.
@@ -38,10 +45,27 @@ BUNDLE_ID = "org.trans-qml.trans"
 # Data files: everything read from disk at runtime, keyed by its path
 # relative to the bundle root (see src/utils/app_paths.py).
 # --------------------------------------------------------------------------
-datas = [
-    (str(PROJECT_ROOT / "src" / "qml"), "src/qml"),
+def _src_files():
+    """Every file of the src package (Python and QML), at its source path."""
+    out = []
+    for path in sorted((PROJECT_ROOT / "src").rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo"):
+            continue
+        if path.name.startswith(".") or path.suffix == ".log":
+            continue
+        rel = path.relative_to(PROJECT_ROOT)
+        out.append((str(path), str(rel.parent)))
+    return out
+
+
+datas = _src_files() + [
     (str(PROJECT_ROOT / "assets" / "icon.png"), "assets"),
 ]
+
+# The version the app reports to Finder comes from src/version.py.
+import re as _re
+_vtext = (PROJECT_ROOT / "src" / "version.py").read_text(encoding="utf-8")
+APP_VERSION = _re.search(r'^__version__\s*=\s*["\']([^"\']+)', _vtext, _re.M).group(1)
 
 # matplotlib ships fonts and style sheets it reads at import time.
 datas += collect_data_files("matplotlib")
@@ -76,6 +100,27 @@ hiddenimports = [
     "Foundation",
     "objc",
 ]
+# The whole standard library, not only what src imports today: a code-only
+# update may start using a stdlib module this build never saw, and it must
+# not need a new app for that. (A new THIRD-PARTY import does need one; the
+# release script checks for it — packaging/runtime.lock.)
+def _stdlib_modules():
+    import pkgutil
+    import sysconfig
+    skip = {"test", "tests", "tkinter", "turtle", "turtledemo", "idlelib", "lib2to3",
+            "ensurepip", "distutils", "pydoc_data", "venv", "msilib", "this", "antigravity"}
+    stdlib = sysconfig.get_paths()["stdlib"]
+    names = []
+    for m in pkgutil.iter_modules([stdlib, stdlib + "/lib-dynload"]):
+        if m.name in skip or m.name.startswith("_test") or m.name == "__phello__.foo":
+            continue
+        names.append(m.name)
+        if m.ispkg:
+            names += [n for n in collect_submodules(m.name, filter=lambda n: ".test" not in n)]
+    return names
+
+
+hiddenimports += _stdlib_modules()
 # scikit-learn and scipy reach their internals lazily.
 hiddenimports += collect_submodules("sklearn.utils")
 hiddenimports += collect_submodules("scipy.special")
@@ -113,6 +158,9 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+# Take src out of the archive: it is imported from the files in datas.
+a.pure = [entry for entry in a.pure if not (entry[0] == "src" or entry[0].startswith("src."))]
 
 pyz = PYZ(a.pure)
 
@@ -153,8 +201,8 @@ app = BUNDLE(
         "CFBundleName": APP_NAME,
         "CFBundleDisplayName": APP_NAME,
         "CFBundleExecutable": "TRANS",
-        "CFBundleShortVersionString": "2.0",
-        "CFBundleVersion": "2.0",
+        "CFBundleShortVersionString": APP_VERSION,
+        "CFBundleVersion": APP_VERSION,
         "NSHumanReadableCopyright": "GPL — Eduarda Policarpo",
         # Qt renders its own text; without this the app is blurry on Retina.
         "NSHighResolutionCapable": True,

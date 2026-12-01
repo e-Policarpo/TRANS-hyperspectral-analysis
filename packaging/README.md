@@ -6,7 +6,7 @@ double-click, with no terminal and no virtualenv to activate.
 ```bash
 ./packaging/build_macos.sh              # build
 ./packaging/build_macos.sh --clean      # discard the previous build first
-./packaging/build_macos.sh --install    # also copy it to ~/Applications
+./packaging/build_macos.sh --install    # also copy it to /Applications
 ```
 
 Roughly four minutes, and about 600 MB.
@@ -101,6 +101,55 @@ wrote to the working directory — as `/`, that raises `PermissionError` at
 import time, before there is a window to report it in, so the app would simply
 never appear. `_get_projects_directory()` pointed inside the bundle.
 `_get_workflows_dir()`'s fallback was a bare relative `Path("workflows")`.
+
+---
+
+## Updates without a rebuild
+
+The app checks GitHub for a newer release each time it starts
+(`src/backend/update_manager.py`). Offline, or if GitHub can't be reached, it
+says nothing and carries on. When there is one, the user chooses **Update**,
+**Keep current version** (asked again next start) or **Skip this version**.
+Running from source never checks — `git pull` is the update there.
+
+Only `run.py` is frozen into the executable. `src/` (Python and QML) ships as
+plain files with precompiled bytecode, so a release can be just the code:
+
+| asset | size | installed how |
+|---|---|---|
+| `TRANS-code-<v>-runtime<N>.zip` | a few MB | unpacked to `~/.trans_qml/code/<v>/`; `run.py` imports it instead of the bundled `src/` from the next start |
+| `TRANS-<v>-macOS-arm64.zip` | ~250 MB | the whole app; replaces the bundle when TRANS quits |
+
+The code zip is offered when its runtime number `N` equals the app's
+`RUNTIME` (`src/version.py`); otherwise the full app is. **Raise `RUNTIME`**
+whenever a change needs a new app build: a new or upgraded third-party
+package, a spec change, a `run.py` change. `make_release.py` checks this
+against `packaging/runtime.lock` (a hash of `run.py`, the spec and
+`requirements.txt`, plus the third-party packages `src` imports) and refuses
+to publish a code-only update that installed apps could not run. The whole
+standard library is bundled, so new stdlib imports are fine.
+
+Safety nets: downloads are checked against the SHA-256 GitHub publishes for
+each asset; an update that fails to import is disabled
+(`~/.trans_qml/code/failed`) and the bundled code runs instead; an app
+replaced by a newer full download ignores older code updates; the previous
+code update is kept for rolling back by hand (write its version into
+`~/.trans_qml/code/current`). `TRANS_NO_UPDATE_CHECK=1` disables the check,
+`TRANS_UPDATE_URL` points it at a test server.
+
+### Publishing a release
+
+```bash
+# 1. raise __version__ (and RUNTIME if needed) in src/version.py, commit
+# 2. code-only release:
+~/.virtualenvs/trans-arm64/bin/python packaging/make_release.py --publish --notes-file NOTES.md
+# 2'. with the full app (required when RUNTIME changed; harmless otherwise):
+./packaging/build_macos.sh
+~/.virtualenvs/trans-arm64/bin/python packaging/make_release.py --app --publish --notes-file NOTES.md
+```
+
+Assets are written to `dist-release/` first; without `--publish` nothing is
+uploaded.
 
 ---
 

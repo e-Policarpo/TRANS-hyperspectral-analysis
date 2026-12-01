@@ -93,7 +93,9 @@ QQuickStyle.setStyle("Basic")
 
 def main():
     """Main application entry point."""
-    logger.info("Starting TRANS-QML Application")
+    from src.version import __version__
+    logger.info("Starting TRANS-QML Application %s (code: %s)", __version__,
+                os.environ.get("TRANS_CODE_ROOT") or Path(__file__).resolve().parent.parent)
 
     # macOS: Set application name in menu bar (requires PyObjC)
     # This must be done BEFORE creating QApplication
@@ -183,6 +185,11 @@ def main():
     # Expose backend to QML
     engine.rootContext().setContextProperty("backend", backend)
 
+    # Update check (packaged app only; see src/backend/update_manager.py).
+    from src.backend.update_manager import UpdateManager
+    updater = UpdateManager()
+    engine.rootContext().setContextProperty("updater", updater)
+
     # Register the image provider so QML's Image element can pull entities
     # by id via ``image://trans/<image_id>``. The provider keeps a
     # reference to the backend's _images dict for lookups.
@@ -240,6 +247,7 @@ def main():
         return -1
 
     logger.info("Application started successfully")
+    updater.check()
 
     # Run the application event loop
     exit_code = app.exec()
@@ -247,6 +255,7 @@ def main():
     # Cleanup is handled by aboutToQuit signal
     # Do NOT call cleanup() here again as it would be redundant
     logger.info(f"Application event loop exited with code {exit_code}")
+    updater.relaunch()
 
     return exit_code
 

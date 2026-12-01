@@ -49,3 +49,6 @@ venv/
 # iCloud — see packaging/build_macos.sh); build/ and dist/ are already ignored
 # above. This one is generated from assets/icon.png by packaging/make_icns.sh.
 assets/icon.icns
+
+# Release assets (packaging/make_release.py)
+dist-release/

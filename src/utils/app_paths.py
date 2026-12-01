@@ -44,17 +44,32 @@ def bundle_root() -> Path:
     """
     if is_frozen():
         return Path(sys._MEIPASS)
-    # src/utils/app_paths.py -> src/utils -> src -> project root
+    return code_root()
+
+
+def code_root() -> Path:
+    """Directory holding the ``src`` package that is actually running.
+
+    From source this is the project root. In the app it is the bundle, or an
+    installed code update (``~/.trans_qml/code/<version>``) when ``run.py``
+    picked one — and the QML tree must come from the same place as the
+    Python, or a code update would run new Python against old QML.
+    """
+    # src/utils/app_paths.py -> src/utils -> src -> root
     return Path(__file__).resolve().parent.parent.parent
 
 
 def resource_path(*parts: str) -> Path:
-    """Absolute path to a bundled, read-only resource.
+    """Absolute path to a read-only resource.
 
-    ``resource_path('src', 'qml', 'main', 'Main.qml')`` works in both modes,
+    ``resource_path('src', 'qml', 'main', 'Main.qml')`` works in every mode,
     because the spec file lays the bundle out with the same relative paths the
-    source tree uses.
+    source tree uses. Looked up in the running code first (so an update brings
+    its own QML), then in the bundle (assets a code update does not carry).
     """
+    path = code_root().joinpath(*parts)
+    if path.exists() or not is_frozen():
+        return path
     return bundle_root().joinpath(*parts)
 
 
