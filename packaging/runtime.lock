@@ -1,0 +1,19 @@
+{
+  "runtime": 1,
+  "fingerprint": "54c4e65a193bb319cb7f37bfa7611053223a6b75e8682dce48ef5a034ddb35d2",
+  "imports": [
+    "Foundation",
+    "PIL",
+    "PySide6",
+    "access2thematrix",
+    "gwyfile",
+    "h5py",
+    "matplotlib",
+    "mpl_toolkits",
+    "numpy",
+    "pandas",
+    "scipy",
+    "sklearn",
+    "tifffile"
+  ]
+}
